@@ -1,0 +1,184 @@
+
+   Parser File */
+
+%{
+
+#include <iostream>
+#include <string>
+#include <vector>
+#include <map>
+
+using namespace std;
+
+#include "values.h"
+#include "listing.h"
+#include "symbols.h"
+
+int yylex();
+void yyerror(const char* message);
+
+Symbols<double> symbols;
+
+double *globalArr;
+int n;
+int result;
+%}
+
+
+%union
+{
+   CharPtr iden;
+   Operators oper;
+   double value;
+}
+
+/* Add in tokens for real and bool literal */
+%define parse.error verbose
+
+%token <iden> IDENTIFIER
+%token <value> INT_LITERAL
+
+%token <value> REAL_LITERAL
+%token <value> BOOL_LITERAL
+/* Added Operator tokens*/
+%token <oper> ADDOP MULOP RELOP OROP ANDOP EXPOP REMOP 
+
+/* Added new rules */
+%token BEGIN_ BOOLEAN END ENDREDUCE FUNCTION INTEGER IS REDUCE RETURNS CASE ELSE ARROW
+/*Continued added new rules */
+%token ENDCASE ENDIF IF OTHERS REAL THEN WHEN OR NOT
+
+%type <value> body statement_ statement reductions expression expressionSecond relation term 
+	factor primary exponent notion
+%type <oper> operator
+%%
+
+function:	
+	function_header variables body {result = $3;} ;
+	
+function_header:	
+	FUNCTION IDENTIFIER optional_parameters RETURNS type ';' ;
+
+
+variables:
+	variable variables | 
+	;
+
+/* Header, Comma Colon added to identfier. Named Optional Parameter. */
+variable:
+	IDENTIFIER ':' type IS statement_ {symbols.insert($1, $5);};
+
+optional_parameters:
+	parameters |
+	;
+
+parameters:
+	parameter ',' parameters |
+	parameter ;
+	
+parameter:
+ IDENTIFIER ':' type {symbols.insert($1,globalArr[n--]);}|   ;
+
+/* Added REAL Identfier */
+type: INTEGER | REAL | BOOLEAN ;
+
+
+body:
+	BEGIN_ statement_ END ';' {$$ = $2;};
+    
+statement_:
+	statement ';' |
+	error ';'{$$ = 0;} ;
+
+	/* Added if/else line */
+
+statement:
+	 expression |
+	 REDUCE operator reductions ENDREDUCE {$$ = $3;} |
+	IF expression THEN statement_ ELSE statement_ ENDIF {$$ = $2 == 1 ? $4 : $6;} |
+	CASE expression IS optional_cases OTHERS ARROW statement_ ENDCASE ;
+
+reductions:
+	reductions statement_ {$$ = evaluateReduction($<oper>0, $1, $2);} |
+{$$ = $<oper>0 == ADD ? 0 : 1;}
+	;
+
+optional_cases:
+	optional_cases case |
+	;
+
+/* Had to modify case statement */
+
+case:
+ WHEN INT_LITERAL ARROW statement_ ;
+
+
+operator:
+	ADDOP | MULOP | EXPOP | REMOP | RELOP ;
+		    
+expression:
+	expression OROP expressionSecond |
+	expressionSecond
+
+/* Added new ExpressionOperator */
+expressionSecond:
+	expressionSecond ANDOP relation {$$ = $1 && $3;} |
+	relation;
+
+relation:
+	relation RELOP term {$$ = evaluateRelational($1, $2, $3);}|
+	term;
+
+term:
+	term ADDOP factor {$$ = evaluateArithmetic($1, $2, $3);}|
+	factor ;
+      
+factor:
+	factor MULOP exponent {$$ = evaluateArithmetic($1, $2, $3);}|
+      factor REMOP exponent |
+	exponent;
+
+/* Added new Expoenent Operator */
+
+exponent:
+	notion EXPOP exponent  |
+	notion ;
+
+/* Added new Notion Operator */
+
+notion:
+	NOT notion {$$ = evalulateNot($2);}|
+	primary;
+
+primary:
+	'(' expression ')' {$$ = $2;} |
+	INT_LITERAL | REAL_LITERAL | BOOL_LITERAL |
+	IDENTIFIER {if (!symbols.find($1, $$)) appendError(UNDECLARED, $1);};
+
+/* Added binary_operator for reduction errors */
+
+
+%%
+
+void yyerror(const char* message)
+{
+	appendError(SYNTAX, message);
+}
+
+int main(int argc, char *argv[])    
+{
+
+ n = sizeof(*argv)/sizeof(argv[0]);
+cout << "size of :" << n << endl;
+globalArr = new double(n);
+for(int a = 1; a < n+1; a++){
+cout << argv[a] << endl;
+globalArr[a] = atof(argv[a]);
+cout << "array element:" << globalArr[a] << endl;
+}
+	firstLine();
+	yyparse();
+	if (lastLine() == 0)
+		cout << "Result = " << result << endl;
+	return 0;
+} 
